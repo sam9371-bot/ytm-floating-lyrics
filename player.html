@@ -1,0 +1,2827 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>YT Music 即時懸浮歌詞</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='16' fill='%23ff2d55'/><path d='M24 44a6 6 0 1 1-4-5.65V22l22-5v21a6 6 0 1 1-4-5.65V23.2L24 26.4z' fill='white'/></svg>" />
+  <style>
+    :root {
+      --bg-base: #0a0a0f;
+      --bg-panel: rgba(20, 20, 28, 0.72);
+      --bg-card: rgba(255, 255, 255, 0.06);
+      --bg-card-hover: rgba(255, 255, 255, 0.11);
+      --border: rgba(255, 255, 255, 0.1);
+      --border-strong: rgba(255, 255, 255, 0.18);
+      --text-main: #f6f7fb;
+      --text-sub: rgba(246, 247, 251, 0.62);
+      --text-dim: rgba(246, 247, 251, 0.34);
+      --accent: #ff4f70;
+      --accent-soft: rgba(255, 79, 112, 0.22);
+      --accent-glow: rgba(255, 79, 112, 0.4);
+      --ok: #34d399;
+      --warn: #fbbf24;
+      --err: #f87171;
+      --lyric-size: 26px;
+      --surface-opacity: 0.88;
+      --font-sans: "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      --radius-lg: 18px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      background: var(--bg-base);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Ambient animated background */
+    .ambient-bg {
+      position: fixed;
+      inset: -20%;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+      opacity: var(--surface-opacity);
+    }
+
+    .ambient-art {
+      position: absolute;
+      inset: 0;
+      background-size: cover;
+      background-position: center;
+      filter: blur(80px) saturate(1.45) brightness(0.36);
+      transform: scale(1.18);
+      transition: background-image 0.9s ease, opacity 0.8s ease;
+      opacity: 0;
+    }
+
+    .ambient-art.active {
+      opacity: 1;
+    }
+
+    .ambient-gradient {
+      position: absolute;
+      inset: 0;
+      background:
+        radial-gradient(ellipse 65% 55% at 22% 20%, rgba(255, 79, 112, 0.22), transparent 65%),
+        radial-gradient(ellipse 60% 55% at 82% 78%, rgba(99, 102, 241, 0.2), transparent 68%),
+        radial-gradient(ellipse 80% 80% at 50% 50%, rgba(10, 10, 15, 0.5), rgba(8, 8, 12, 0.94));
+    }
+
+    /* App Shell */
+    .app {
+      position: relative;
+      z-index: 1;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 14px 18px 16px;
+      gap: 12px;
+    }
+
+    /* Top Bar */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 10px 14px;
+      border-radius: var(--radius-lg);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .brand-icon {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, var(--accent), #ff7a59);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 4px 16px var(--accent-glow);
+      flex-shrink: 0;
+    }
+
+    .brand-text {
+      display: flex;
+      flex-direction: column;
+      line-height: 1.15;
+    }
+
+    .brand-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: var(--text-sub);
+      margin-top: 2px;
+    }
+
+    .status-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--text-dim);
+      transition: background 0.25s, box-shadow 0.25s;
+    }
+
+    .status-dot.ok {
+      background: var(--ok);
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.7);
+    }
+
+    .status-dot.warn {
+      background: var(--warn);
+      box-shadow: 0 0 8px rgba(251, 191, 36, 0.6);
+    }
+
+    .status-dot.err {
+      background: var(--err);
+    }
+
+    /* Mode Tabs */
+    .mode-tabs {
+      display: inline-flex;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 2px;
+    }
+
+    .mode-tab {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-sub);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      white-space: nowrap;
+    }
+
+    .mode-tab:hover {
+      color: var(--text-main);
+    }
+
+    .mode-tab.active {
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-main);
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.18s ease;
+      white-space: nowrap;
+    }
+
+    .btn:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--border-strong);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--accent), #ff6f61);
+      border-color: transparent;
+      color: #fff;
+      box-shadow: 0 4px 14px var(--accent-glow);
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.08);
+      border-color: transparent;
+    }
+
+    .btn-icon {
+      padding: 7px 9px;
+    }
+
+    .btn-sm {
+      font-size: 11.5px;
+      padding: 5px 9px;
+    }
+
+    /* Mode Input Panel */
+    .source-panel {
+      padding: 12px 14px;
+      border-radius: var(--radius-lg);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+    }
+
+    .source-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .source-pane {
+      display: none;
+    }
+
+    .source-pane.active {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .input {
+      flex: 1;
+      min-width: 180px;
+      height: 36px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: rgba(0, 0, 0, 0.34);
+      color: var(--text-main);
+      font: inherit;
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .input:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
+    }
+
+    .input::placeholder {
+      color: var(--text-dim);
+    }
+
+    .hint-text {
+      font-size: 11.5px;
+      color: var(--text-sub);
+      line-height: 1.5;
+    }
+
+    .hint-text code {
+      background: rgba(255, 255, 255, 0.1);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11px;
+      color: #ffd0d9;
+    }
+
+    /* Main Content Grid */
+    .main-grid {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      border-radius: var(--radius-lg);
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* Track Header */
+    .track-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px 18px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      flex-shrink: 0;
+    }
+
+    .track-info {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .artwork-wrap {
+      width: 52px;
+      height: 52px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+    }
+
+    .artwork-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .track-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .track-title {
+      font-size: 16px;
+      font-weight: 700;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .track-artist {
+      font-size: 13px;
+      color: var(--text-sub);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .track-badges {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      padding: 3px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text-sub);
+      text-transform: uppercase;
+    }
+
+    .badge.synced {
+      color: #6ee7b7;
+      border-color: rgba(52, 211, 153, 0.35);
+      background: rgba(52, 211, 153, 0.12);
+    }
+
+    .badge.plain {
+      color: #fde68a;
+      border-color: rgba(251, 191, 36, 0.35);
+      background: rgba(251, 191, 36, 0.1);
+    }
+
+    /* Lyrics Viewport */
+    .lyrics-stage {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .lyrics-scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 28vh 28px 34vh;
+      scroll-behavior: smooth;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+      mask-image: linear-gradient(to bottom, transparent 0%, black 14%, black 86%, transparent 100%);
+      -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 14%, black 86%, transparent 100%);
+    }
+
+    .lyrics-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .lyrics-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.15);
+      border-radius: 999px;
+    }
+
+    .lyric-line {
+      font-size: var(--lyric-size);
+      font-weight: 600;
+      line-height: 1.48;
+      padding: 8px 14px;
+      border-radius: 12px;
+      color: var(--text-dim);
+      text-align: center;
+      cursor: pointer;
+      transition:
+        color 0.28s ease,
+        transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.28s ease,
+        text-shadow 0.28s ease,
+        background 0.2s ease;
+      transform-origin: center;
+      opacity: 0.55;
+      word-break: break-word;
+    }
+
+    .lyric-line:hover {
+      background: rgba(255, 255, 255, 0.05);
+      opacity: 0.85;
+    }
+
+    .lyric-line.past {
+      color: rgba(246, 247, 251, 0.42);
+      opacity: 0.52;
+    }
+
+    .lyric-line.near {
+      color: rgba(246, 247, 251, 0.68);
+      opacity: 0.78;
+    }
+
+    .lyric-line.active {
+      color: #fff;
+      font-weight: 800;
+      opacity: 1;
+      transform: scale(1.06);
+      text-shadow: 0 0 28px var(--accent-glow), 0 2px 12px rgba(0, 0, 0, 0.5);
+    }
+
+    .lyric-line .time-tag {
+      display: none;
+      font-size: 11px;
+      font-weight: 500;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      color: var(--text-sub);
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+
+    .lyrics-scroll.show-times .time-tag {
+      display: inline;
+    }
+
+    /* Focus / Single mode */
+    .lyrics-focus {
+      flex: 1;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 30px;
+      text-align: center;
+      gap: 18px;
+    }
+
+    .focus-prev, .focus-next {
+      font-size: calc(var(--lyric-size) * 0.68);
+      font-weight: 600;
+      color: var(--text-sub);
+      opacity: 0.6;
+      max-width: 90%;
+      line-height: 1.4;
+      min-height: 1.4em;
+      transition: opacity 0.25s ease, transform 0.28s ease;
+    }
+
+    .focus-curr {
+      font-size: calc(var(--lyric-size) * 1.24);
+      font-weight: 800;
+      color: #fff;
+      max-width: 94%;
+      line-height: 1.38;
+      text-shadow: 0 0 32px var(--accent-glow), 0 3px 16px rgba(0, 0, 0, 0.55);
+      transition: opacity 0.25s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      word-break: break-word;
+    }
+
+    .focus-curr.pop {
+      animation: lyricPop 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes lyricPop {
+      0% { opacity: 0.45; transform: translateY(8px) scale(0.97); }
+      100% { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .lyrics-stage[data-display="focus"] .lyrics-scroll,
+    .lyrics-stage[data-display="single"] .lyrics-scroll {
+      display: none;
+    }
+
+    .lyrics-stage[data-display="focus"] .lyrics-focus,
+    .lyrics-stage[data-display="single"] .lyrics-focus {
+      display: flex;
+    }
+
+    .lyrics-stage[data-display="single"] .focus-prev,
+    .lyrics-stage[data-display="single"] .focus-next {
+      display: none;
+    }
+
+    .empty-state {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 28px;
+      gap: 10px;
+      color: var(--text-sub);
+      pointer-events: auto;
+    }
+
+    .empty-state.hidden {
+      display: none;
+    }
+
+    .empty-state .empty-icon {
+      font-size: 38px;
+      opacity: 0.85;
+      margin-bottom: 4px;
+    }
+
+    .empty-state h3 {
+      font-size: 16px;
+      color: var(--text-main);
+    }
+
+    .empty-state p {
+      font-size: 13px;
+      max-width: 440px;
+      line-height: 1.6;
+    }
+
+    .resync-btn {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 5;
+      display: none;
+      backdrop-filter: blur(12px);
+      background: rgba(20, 20, 28, 0.86);
+    }
+
+    .resync-btn.show {
+      display: inline-flex;
+    }
+
+    /* Docked mini YouTube Player */
+    .yt-dock {
+      position: absolute;
+      right: 14px;
+      bottom: 14px;
+      width: 240px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border-strong);
+      background: #000;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+      z-index: 8;
+      display: none;
+    }
+
+    .yt-dock.show {
+      display: block;
+    }
+
+    .yt-dock.collapsed {
+      width: auto;
+    }
+
+    .yt-dock-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 8px;
+      background: rgba(15, 15, 22, 0.92);
+      font-size: 11px;
+      color: var(--text-sub);
+      gap: 8px;
+    }
+
+    .yt-dock-frame {
+      width: 240px;
+      height: 135px;
+      background: #000;
+    }
+
+    .yt-dock.collapsed .yt-dock-frame {
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+      position: absolute;
+    }
+
+    /* Player Control Bar */
+    .control-bar {
+      padding: 12px 18px 14px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      flex-shrink: 0;
+      background: rgba(0, 0, 0, 0.22);
+    }
+
+    .progress-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .time-label {
+      font-size: 11.5px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      color: var(--text-sub);
+      min-width: 40px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .time-label.right {
+      text-align: right;
+    }
+
+    .progress-track {
+      flex: 1;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      position: relative;
+      cursor: pointer;
+      transition: height 0.15s ease;
+    }
+
+    .progress-track:hover {
+      height: 8px;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent), #ff8a65);
+      box-shadow: 0 0 10px var(--accent-glow);
+      position: relative;
+      pointer-events: none;
+    }
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .transport {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .play-btn {
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      border: none;
+      background: #fff;
+      color: #0b0b10;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(255, 255, 255, 0.22);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+
+    .play-btn:hover {
+      transform: scale(1.05);
+    }
+
+    .play-btn:active {
+      transform: scale(0.96);
+    }
+
+    .quick-tools {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill-group {
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      border-radius: 999px;
+      padding: 2px;
+      gap: 1px;
+    }
+
+    .pill-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-sub);
+      font: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .pill-btn:hover {
+      color: #fff;
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .pill-btn.active {
+      color: #fff;
+      background: var(--accent-soft);
+    }
+
+    .offset-val {
+      font-size: 11px;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      color: var(--text-main);
+      padding: 0 5px;
+      min-width: 44px;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    /* Modals / Drawers */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.62);
+      backdrop-filter: blur(6px);
+      z-index: 40;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: min(560px, 100%);
+      max-height: 82vh;
+      display: flex;
+      flex-direction: column;
+      background: #14141c;
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+      overflow: hidden;
+    }
+
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .modal-head h3 {
+      font-size: 15px;
+    }
+
+    .modal-body {
+      padding: 14px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .candidate-item {
+      padding: 11px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      transition: all 0.16s ease;
+    }
+
+    .candidate-item:hover {
+      background: rgba(255, 255, 255, 0.09);
+      border-color: var(--accent);
+    }
+
+    .candidate-item.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+
+    .candidate-title {
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+
+    .candidate-sub {
+      font-size: 11.5px;
+      color: var(--text-sub);
+      margin-top: 2px;
+    }
+
+    textarea.input {
+      height: 150px;
+      padding: 10px 12px;
+      resize: vertical;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+    }
+
+    .setting-row input[type="range"] {
+      width: 170px;
+      accent-color: var(--accent);
+    }
+
+    .color-swatches {
+      display: flex;
+      gap: 8px;
+    }
+
+    .swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      border: 2px solid transparent;
+      cursor: pointer;
+    }
+
+    .swatch.active {
+      border-color: #fff;
+      transform: scale(1.1);
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: rgba(22, 22, 30, 0.94);
+      border: 1px solid var(--border-strong);
+      color: #fff;
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      z-index: 80;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Drag & Drop overlay */
+    .drop-overlay {
+      position: fixed;
+      inset: 14px;
+      border-radius: 22px;
+      border: 2px dashed var(--accent);
+      background: rgba(12, 12, 18, 0.85);
+      backdrop-filter: blur(8px);
+      z-index: 90;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    .drop-overlay.show {
+      display: flex;
+    }
+
+    @media (max-width: 720px) {
+      .app { padding: 10px; gap: 8px; }
+      .topbar { padding: 8px 10px; }
+      .brand-text { display: none; }
+      .track-header { padding: 10px 12px; }
+      .yt-dock { width: 176px; }
+      .yt-dock-frame { width: 176px; height: 99px; }
+      .lyrics-scroll { padding: 24vh 14px 30vh; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-bg">
+    <div id="ambientArt" class="ambient-art"></div>
+    <div class="ambient-gradient"></div>
+  </div>
+
+  <div class="app">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="white">
+            <path d="M9 18a3 3 0 1 1-2-2.83V5l12-2.5V15a3 3 0 1 1-2-2.83V5.72L9 7.42z"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">YT Music 即時懸浮歌詞</div>
+          <div class="status-pill">
+            <span id="statusDot" class="status-dot"></span>
+            <span id="statusText">等待連線或載入歌曲</span>
+          </div>
+        </div>
+      </div>
+
+      <nav class="mode-tabs" aria-label="連線模式">
+        <button class="mode-tab active" data-mode="yt">YT 連結播放</button>
+        <button class="mode-tab" data-mode="bridge">即時串聯</button>
+        <button class="mode-tab" data-mode="manual">搜尋 / LRC</button>
+      </nav>
+
+      <div class="topbar-actions">
+        <button id="pipBtn" class="btn btn-primary" title="彈出置頂懸浮歌詞視窗">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="2"/>
+            <rect x="12" y="11" width="8" height="7" rx="1" fill="currentColor" fill-opacity="0.35"/>
+          </svg>
+          <span>彈出懸浮窗</span>
+        </button>
+        <button id="settingsBtn" class="btn btn-icon" title="外觀與設定">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.64.26 1.07.88 1.09 1.58V11a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mode Source Panel -->
+    <section class="source-panel">
+      <!-- Mode 1: YouTube Music URL -->
+      <div class="source-pane active" data-pane="yt">
+        <div class="source-row">
+          <input id="ytUrlInput" class="input" type="text" placeholder="貼上 YouTube Music / YouTube 網址或影片 ID（例如 https://music.youtube.com/watch?v=...）" />
+          <button id="ytLoadBtn" class="btn btn-primary">載入並同步歌詞</button>
+          <button id="ytToggleVideoBtn" class="btn btn-sm" title="顯示/收合右下角迷你播放器">迷你畫面</button>
+        </div>
+        <div class="hint-text">
+          免安裝！貼上任何 YT Music 歌曲連結即可同步播放並從 LRCLIB 自動抓取動態歌詞。若歌詞不準可點右上「切換歌詞」或調整偏移。
+        </div>
+      </div>
+
+      <!-- Mode 2: Live Bridge -->
+      <div class="source-pane" data-pane="bridge">
+        <div class="source-row">
+          <input id="bridgeUrlInput" class="input" type="text" value="http://localhost:9876" placeholder="本機橋接位址，例如 http://localhost:9876" />
+          <button id="bridgeConnectBtn" class="btn btn-primary">連線</button>
+          <button id="bridgeDisconnectBtn" class="btn" style="display:none;">中斷</button>
+        </div>
+        <div class="hint-text">
+          串聯真正的 <code>music.youtube.com</code> 分頁：啟動隨附的 <code>python bridge.py</code> 並在 Tampermonkey 啟用 <code>ytm-userscript.user.js</code>，切歌、播放進度與暫停狀態都會即時同步到此視窗（也可在 <code>localhost:9876</code> 開啟真正系統置頂 PiP）。
+        </div>
+      </div>
+
+      <!-- Mode 3: Manual Search / LRC -->
+      <div class="source-pane" data-pane="manual">
+        <div class="source-row">
+          <input id="searchTrackInput" class="input" type="text" placeholder="歌名（必填）" />
+          <input id="searchArtistInput" class="input" type="text" placeholder="歌手（選填，提高準確率）" style="max-width:220px;" />
+          <button id="searchLyricsBtn" class="btn btn-primary">搜尋歌詞</button>
+          <button id="importLrcBtn" class="btn">匯入 / 貼上 LRC</button>
+          <input id="lrcFileInput" type="file" accept=".lrc,.txt" hidden />
+        </div>
+        <div class="hint-text">
+          可直接搜尋 LRCLIB 動態歌詞、把 <code>.lrc</code> 檔案拖進視窗，或點擊「匯入 / 貼上 LRC」手動貼上。按 <code>Space</code> 播放/暫停計時器。
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Lyrics Card -->
+    <main class="main-grid">
+      <div class="track-header">
+        <div class="track-info">
+          <div class="artwork-wrap">
+            <img id="artworkImg" alt="專輯封面" style="display:none;" />
+            <svg id="artworkPlaceholder" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="1.8">
+              <path d="M9 18V5l12-2v13"/>
+              <circle cx="6" cy="18" r="3"/>
+              <circle cx="18" cy="16" r="3"/>
+            </svg>
+          </div>
+          <div class="track-meta">
+            <div id="trackTitle" class="track-title">尚未載入歌曲</div>
+            <div id="trackArtist" class="track-artist">請貼上 YT Music 連結、連線即時橋接，或搜尋歌詞</div>
+          </div>
+        </div>
+        <div class="track-badges">
+          <span id="lyricsTypeBadge" class="badge">NO LYRICS</span>
+          <button id="candidateBtn" class="btn btn-sm" style="display:none;">切換歌詞 (0)</button>
+          <button id="copyLyricsBtn" class="btn btn-sm" title="複製目前歌詞">複製</button>
+        </div>
+      </div>
+
+      <div id="lyricsStage" class="lyrics-stage" data-display="scroll">
+        <div id="lyricsScroll" class="lyrics-scroll"></div>
+        <div class="lyrics-focus">
+          <div id="focusPrev" class="focus-prev"></div>
+          <div id="focusCurr" class="focus-curr">♪</div>
+          <div id="focusNext" class="focus-next"></div>
+        </div>
+
+        <div id="emptyState" class="empty-state">
+          <div class="empty-icon">🎧</div>
+          <h3>準備好同步每一句歌詞</h3>
+          <p>
+            在上方貼上 <b>YouTube Music</b> 連結立即播放，或切換到「即時串聯」搭配 Tampermonkey 與 <code>bridge.py</code> 同步你正在聽的分頁。<br/>
+            點擊右上「彈出懸浮窗」即可將歌詞拉出成獨立迷你視窗！
+          </p>
+          <div style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;justify-content:center;">
+            <button id="demoBtn" class="btn btn-sm">載入範例歌詞預覽</button>
+            <button id="emptyImportBtn" class="btn btn-sm">匯入 .lrc 檔案</button>
+          </div>
+        </div>
+
+        <button id="resyncBtn" class="btn btn-sm resync-btn">↓ 回到目前歌詞</button>
+
+        <!-- Docked YouTube Player -->
+        <div id="ytDock" class="yt-dock">
+          <div class="yt-dock-bar">
+            <span>YouTube 同步播放器</span>
+            <button id="ytCollapseBtn" class="pill-btn" title="收合/展開">收合</button>
+          </div>
+          <div class="yt-dock-frame">
+            <div id="ytPlayerHost"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Control Bar -->
+      <footer class="control-bar">
+        <div class="progress-row">
+          <span id="timeCurr" class="time-label">0:00</span>
+          <div id="progressTrack" class="progress-track" role="slider" aria-label="播放進度">
+            <div id="progressFill" class="progress-fill"></div>
+          </div>
+          <span id="timeDur" class="time-label right">0:00</span>
+        </div>
+
+        <div class="controls-row">
+          <div class="transport">
+            <button id="prevBtn" class="btn btn-icon" title="上一首 / 上一句 (←)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+            </button>
+            <button id="playPauseBtn" class="play-btn" title="播放 / 暫停 (Space)">
+              <svg id="playIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+              <svg id="pauseIcon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="display:none;"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+            </button>
+            <button id="nextBtn" class="btn btn-icon" title="下一首 / 下一句 (→)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
+            </button>
+          </div>
+
+          <div class="quick-tools">
+            <div class="pill-group" title="顯示模式">
+              <button class="pill-btn active" data-display="scroll">捲動</button>
+              <button class="pill-btn" data-display="focus">三句</button>
+              <button class="pill-btn" data-display="single">單句</button>
+            </div>
+
+            <div class="pill-group" title="歌詞時間偏移（點擊數字重設）">
+              <button id="offsetMinusBtn" class="pill-btn">-0.2s</button>
+              <span id="offsetVal" class="offset-val" title="點擊重設為 0.0s">0.0s</span>
+              <button id="offsetPlusBtn" class="pill-btn">+0.2s</button>
+            </div>
+
+            <div class="pill-group" title="字體大小">
+              <button id="fontMinusBtn" class="pill-btn">A-</button>
+              <button id="fontPlusBtn" class="pill-btn">A+</button>
+            </div>
+          </div>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- Candidates Modal -->
+  <div id="candidateModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>選擇歌詞版本（LRCLIB）</h3>
+        <button class="btn btn-sm" data-close-modal="candidateModal">關閉</button>
+      </div>
+      <div id="candidateList" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Import LRC Modal -->
+  <div id="importModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>匯入或貼上歌詞（支援 .lrc / 純文字）</h3>
+        <button class="btn btn-sm" data-close-modal="importModal">關閉</button>
+      </div>
+      <div class="modal-body">
+        <div class="source-row">
+          <button id="pickLrcFileBtn" class="btn">選擇 .lrc / .txt 檔案</button>
+          <span class="hint-text">也可直接把檔案拖放到主畫面</span>
+        </div>
+        <textarea id="pasteLrcInput" class="input" placeholder="[00:12.34] 第一句歌詞&#10;[00:16.80] 第二句歌詞&#10;（沒有時間戳也能匯入純文字歌詞）"></textarea>
+        <div class="source-row" style="justify-content:flex-end;">
+          <button id="applyPasteLrcBtn" class="btn btn-primary">套用歌詞</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>外觀與進階設定</h3>
+        <button class="btn btn-sm" data-close-modal="settingsModal">關閉</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-row">
+          <span>歌詞字體大小 (<b id="fontSizeLabel">26</b>px)</span>
+          <input id="fontSizeRange" type="range" min="16" max="46" value="26" />
+        </div>
+        <div class="setting-row">
+          <span>背景光暈濃度 (<b id="opacityLabel">88</b>%)</span>
+          <input id="opacityRange" type="range" min="15" max="100" value="88" />
+        </div>
+        <div class="setting-row">
+          <span>顯示時間戳（捲動模式）</span>
+          <input id="showTimesCheck" type="checkbox" />
+        </div>
+        <div class="setting-row">
+          <span>主題強調色</span>
+          <div class="color-swatches" id="accentSwatches">
+            <button class="swatch active" data-color="#ff4f70" data-soft="rgba(255,79,112,0.22)" data-glow="rgba(255,79,112,0.42)" style="background:#ff4f70" aria-label="Rose"></button>
+            <button class="swatch" data-color="#38bdf8" data-soft="rgba(56,189,248,0.22)" data-glow="rgba(56,189,248,0.42)" style="background:#38bdf8" aria-label="Sky"></button>
+            <button class="swatch" data-color="#a78bfa" data-soft="rgba(167,139,250,0.22)" data-glow="rgba(167,139,250,0.42)" style="background:#a78bfa" aria-label="Violet"></button>
+            <button class="swatch" data-color="#34d399" data-soft="rgba(52,211,153,0.2)" data-glow="rgba(52,211,153,0.4)" style="background:#34d399" aria-label="Mint"></button>
+            <button class="swatch" data-color="#fbbf24" data-soft="rgba(251,191,36,0.2)" data-glow="rgba(251,191,36,0.4)" style="background:#fbbf24" aria-label="Amber"></button>
+          </div>
+        </div>
+        <div class="hint-text" style="border-top:1px solid var(--border);padding-top:10px;">
+          <b>快捷鍵：</b> <code>Space</code> 播放/暫停、<code>←/→</code> 快退/快進 2 秒、<code>[ / ]</code> 調整歌詞偏移 ±0.2 秒、<code>P</code> 彈出懸浮窗。
+        </div>
+        <div class="hint-text" id="pipSupportHint"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="dropOverlay" class="drop-overlay">放開以載入 .lrc / .txt 歌詞檔案</div>
+  <div id="toast" class="toast"></div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      const LRCLIB_BASE = 'https://lrclib.net';
+      const LRCLIB_HEADERS = { 'Lrclib-Client': 'YTM-Floating-Lyrics/1.0' };
+      const STORAGE_KEY = 'ytm_floating_lyrics_prefs_v1';
+
+      // ---------- State ----------
+      const state = {
+        mode: 'yt', // 'yt' | 'bridge' | 'manual'
+        display: 'scroll', // 'scroll' | 'focus' | 'single'
+        fontSize: 26,
+        opacity: 0.88,
+        accent: '#ff4f70',
+        accentSoft: 'rgba(255,79,112,0.22)',
+        accentGlow: 'rgba(255,79,112,0.42)',
+        showTimes: false,
+        bridgeUrl: 'http://localhost:9876',
+
+        // Track metadata
+        trackKey: '',
+        title: '',
+        artist: '',
+        album: '',
+        artwork: '',
+        videoId: '',
+        duration: 0,
+        currentTime: 0,
+        paused: true,
+        lastSyncPerf: performance.now(),
+        lastSyncTime: 0,
+
+        // Lyrics
+        lyrics: [], // [{ time: number | null, text: string }]
+        lyricsType: 'none', // 'synced' | 'plain' | 'none'
+        candidates: [],
+        activeCandidateId: null,
+        activeIndex: -1,
+        offset: 0, // seconds: positive = lyrics appear earlier
+        fetchSeq: 0,
+
+        // Scroll behavior
+        userScrolling: false,
+        userScrollTimer: null,
+
+        // External handles
+        ytPlayer: null,
+        ytApiReady: false,
+        ytVideoHidden: false,
+        eventSource: null,
+        pipWindow: null,
+        pipElements: null,
+        pipIsDocumentPiP: false,
+      };
+
+      // ---------- DOM Refs ----------
+      const $ = (id) => document.getElementById(id);
+      const el = {
+        ambientArt: $('ambientArt'),
+        statusDot: $('statusDot'),
+        statusText: $('statusText'),
+        modeTabs: document.querySelectorAll('.mode-tab'),
+        sourcePanes: document.querySelectorAll('.source-pane'),
+        ytUrlInput: $('ytUrlInput'),
+        ytLoadBtn: $('ytLoadBtn'),
+        ytToggleVideoBtn: $('ytToggleVideoBtn'),
+        ytDock: $('ytDock'),
+        ytCollapseBtn: $('ytCollapseBtn'),
+        bridgeUrlInput: $('bridgeUrlInput'),
+        bridgeConnectBtn: $('bridgeConnectBtn'),
+        bridgeDisconnectBtn: $('bridgeDisconnectBtn'),
+        searchTrackInput: $('searchTrackInput'),
+        searchArtistInput: $('searchArtistInput'),
+        searchLyricsBtn: $('searchLyricsBtn'),
+        importLrcBtn: $('importLrcBtn'),
+        lrcFileInput: $('lrcFileInput'),
+        artworkImg: $('artworkImg'),
+        artworkPlaceholder: $('artworkPlaceholder'),
+        trackTitle: $('trackTitle'),
+        trackArtist: $('trackArtist'),
+        lyricsTypeBadge: $('lyricsTypeBadge'),
+        candidateBtn: $('candidateBtn'),
+        copyLyricsBtn: $('copyLyricsBtn'),
+        lyricsStage: $('lyricsStage'),
+        lyricsScroll: $('lyricsScroll'),
+        focusPrev: $('focusPrev'),
+        focusCurr: $('focusCurr'),
+        focusNext: $('focusNext'),
+        emptyState: $('emptyState'),
+        demoBtn: $('demoBtn'),
+        emptyImportBtn: $('emptyImportBtn'),
+        resyncBtn: $('resyncBtn'),
+        timeCurr: $('timeCurr'),
+        timeDur: $('timeDur'),
+        progressTrack: $('progressTrack'),
+        progressFill: $('progressFill'),
+        prevBtn: $('prevBtn'),
+        playPauseBtn: $('playPauseBtn'),
+        playIcon: $('playIcon'),
+        pauseIcon: $('pauseIcon'),
+        nextBtn: $('nextBtn'),
+        displayBtns: document.querySelectorAll('.pill-btn[data-display]'),
+        offsetMinusBtn: $('offsetMinusBtn'),
+        offsetPlusBtn: $('offsetPlusBtn'),
+        offsetVal: $('offsetVal'),
+        fontMinusBtn: $('fontMinusBtn'),
+        fontPlusBtn: $('fontPlusBtn'),
+        pipBtn: $('pipBtn'),
+        settingsBtn: $('settingsBtn'),
+        candidateModal: $('candidateModal'),
+        candidateList: $('candidateList'),
+        importModal: $('importModal'),
+        pickLrcFileBtn: $('pickLrcFileBtn'),
+        pasteLrcInput: $('pasteLrcInput'),
+        applyPasteLrcBtn: $('applyPasteLrcBtn'),
+        settingsModal: $('settingsModal'),
+        fontSizeRange: $('fontSizeRange'),
+        fontSizeLabel: $('fontSizeLabel'),
+        opacityRange: $('opacityRange'),
+        opacityLabel: $('opacityLabel'),
+        showTimesCheck: $('showTimesCheck'),
+        accentSwatches: document.querySelectorAll('#accentSwatches .swatch'),
+        pipSupportHint: $('pipSupportHint'),
+        dropOverlay: $('dropOverlay'),
+        toast: $('toast'),
+      };
+
+      // ---------- Helpers ----------
+      let toastTimer = null;
+      function toast(msg) {
+        el.toast.textContent = msg;
+        el.toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.toast.classList.remove('show'), 2400);
+      }
+
+      function setStatus(text, kind = '') {
+        el.statusText.textContent = text;
+        el.statusDot.className = 'status-dot' + (kind ? ` ${kind}` : '');
+      }
+
+      function fmtTime(sec) {
+        if (!Number.isFinite(sec) || sec < 0) sec = 0;
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${m}:${String(s).padStart(2, '0')}`;
+      }
+
+      function clamp(v, min, max) {
+        return Math.max(min, Math.min(max, v));
+      }
+
+      function loadPrefs() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return;
+          const p = JSON.parse(raw);
+          if (typeof p.fontSize === 'number') state.fontSize = clamp(p.fontSize, 16, 46);
+          if (typeof p.opacity === 'number') state.opacity = clamp(p.opacity, 0.15, 1);
+          if (typeof p.display === 'string') state.display = p.display;
+          if (typeof p.showTimes === 'boolean') state.showTimes = p.showTimes;
+          if (typeof p.bridgeUrl === 'string' && p.bridgeUrl) state.bridgeUrl = p.bridgeUrl;
+          if (p.accent) {
+            state.accent = p.accent;
+            state.accentSoft = p.accentSoft || state.accentSoft;
+            state.accentGlow = p.accentGlow || state.accentGlow;
+          }
+        } catch {}
+      }
+
+      function savePrefs() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            fontSize: state.fontSize,
+            opacity: state.opacity,
+            display: state.display,
+            showTimes: state.showTimes,
+            bridgeUrl: state.bridgeUrl,
+            accent: state.accent,
+            accentSoft: state.accentSoft,
+            accentGlow: state.accentGlow,
+          }));
+        } catch {}
+      }
+
+      function applyVisualPrefs() {
+        document.documentElement.style.setProperty('--lyric-size', `${state.fontSize}px`);
+        document.documentElement.style.setProperty('--surface-opacity', String(state.opacity));
+        document.documentElement.style.setProperty('--accent', state.accent);
+        document.documentElement.style.setProperty('--accent-soft', state.accentSoft);
+        document.documentElement.style.setProperty('--accent-glow', state.accentGlow);
+        el.lyricsStage.dataset.display = state.display;
+        el.lyricsScroll.classList.toggle('show-times', state.showTimes);
+        el.fontSizeRange.value = String(state.fontSize);
+        el.fontSizeLabel.textContent = String(state.fontSize);
+        el.opacityRange.value = String(Math.round(state.opacity * 100));
+        el.opacityLabel.textContent = String(Math.round(state.opacity * 100));
+        el.showTimesCheck.checked = state.showTimes;
+        el.bridgeUrlInput.value = state.bridgeUrl;
+
+        el.displayBtns.forEach((b) => b.classList.toggle('active', b.dataset.display === state.display));
+        el.accentSwatches.forEach((s) => s.classList.toggle('active', s.dataset.color === state.accent));
+
+        if (state.pipElements) {
+          applyPrefsToPip();
+        }
+      }
+
+      // ---------- LRC Parser & Smart Cleaner ----------
+      function parseLrc(raw) {
+        if (!raw || typeof raw !== 'string') return { lines: [], type: 'none' };
+        const lines = [];
+        let fileOffset = 0;
+        const timeTagRe = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+        const wordTagRe = /<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g;
+        const offsetRe = /^\[offset:\s*([+-]?\d+)\s*\]$/i;
+        let hasTimestamp = false;
+
+        for (const rawLine of raw.replace(/\r/g, '').split('\n')) {
+          const trimmed = rawLine.trim();
+          if (!trimmed) continue;
+
+          const offMatch = trimmed.match(offsetRe);
+          if (offMatch) {
+            fileOffset = parseInt(offMatch[1], 10) / 1000;
+            continue;
+          }
+          // Skip metadata tags like [ar:], [ti:], [al:], [by:], [length:]
+          if (/^\[[a-z]{1,8}:.*\]$/i.test(trimmed) && !timeTagRe.test(trimmed)) {
+            continue;
+          }
+          timeTagRe.lastIndex = 0;
+
+          const times = [];
+          let m;
+          while ((m = timeTagRe.exec(trimmed)) !== null) {
+            const min = parseInt(m[1], 10);
+            const sec = parseInt(m[2], 10);
+            const fracStr = m[3] || '0';
+            const frac = parseInt(fracStr, 10) / Math.pow(10, fracStr.length);
+            times.push(min * 60 + sec + frac);
+          }
+
+          if (times.length > 0) {
+            hasTimestamp = true;
+            const text = trimmed.replace(timeTagRe, '').replace(wordTagRe, '').trim();
+            for (const t of times) {
+              lines.push({ time: Math.max(0, t + fileOffset), text: text || '♪' });
+            }
+          } else {
+            lines.push({ time: null, text: trimmed });
+          }
+        }
+
+        if (hasTimestamp) {
+          const synced = lines.filter((l) => l.time !== null).sort((a, b) => a.time - b.time);
+          return { lines: synced, type: 'synced' };
+        }
+        if (lines.length > 0) {
+          return { lines, type: 'plain' };
+        }
+        return { lines: [], type: 'none' };
+      }
+
+      function cleanMetaText(str) {
+        if (!str) return '';
+        return str
+          .replace(/（[^）]*(official|mv|music video|audio|lyric|lyrics|live|ver\.?|官方|歌詞|動態|完整版|高清|4k|hd)[^）]*）/gi, '')
+          .replace(/\([^)]*(official|mv|music video|audio|lyric|lyrics|live|ver\.?|feat\.?|ft\.?|prod\.?|官方|歌詞|動態|完整版|高清|4k|hd)[^)]*\)/gi, '')
+          .replace(/\[[^\]]*(official|mv|music video|audio|lyric|lyrics|live|ver\.?|feat\.?|ft\.?|官方|歌詞|動態|完整版|高清|4k|hd)[^\]]*\]/gi, '')
+          .replace(/【[^】]*】/g, '')
+          .replace(/\s*[-–—|]\s*(official\s*(music\s*)?video|official\s*audio|lyric\s*video|lyrics|mv|topic).*$/i, '')
+          .replace(/\b(feat\.?|ft\.?)\s+.+$/i, '')
+          .replace(/\s*-\s*Topic$/i, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+      }
+
+      function splitTitleArtist(rawTitle, rawArtist) {
+        let title = (rawTitle || '').trim();
+        let artist = (rawArtist || '').replace(/\s*-\s*Topic$/i, '').trim();
+
+        // Common YouTube pattern: "Artist - Song Title"
+        if (title.includes(' - ') && (!artist || /vevo|official|channel|records|music|娛樂|音樂/i.test(artist))) {
+          const parts = title.split(' - ');
+          if (parts.length >= 2) {
+            artist = parts[0].trim();
+            title = parts.slice(1).join(' - ').trim();
+          }
+        }
+        return {
+          rawTitle: title,
+          rawArtist: artist,
+          title: cleanMetaText(title) || title,
+          artist: cleanMetaText(artist) || artist,
+        };
+      }
+
+      async function fetchJson(url, opts = {}) {
+        const res = await fetch(url, { ...opts, headers: { ...LRCLIB_HEADERS, ...(opts.headers || {}) } });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      }
+
+      function scoreCandidate(cand, targetTitle, targetArtist, targetDur) {
+        let score = 0;
+        if (cand.syncedLyrics) score += 100;
+        else if (cand.plainLyrics) score += 20;
+        if (cand.instrumental) score -= 50;
+
+        const ct = (cand.trackName || '').toLowerCase();
+        const ca = (cand.artistName || '').toLowerCase();
+        const tt = (targetTitle || '').toLowerCase();
+        const ta = (targetArtist || '').toLowerCase();
+
+        if (tt && ct === tt) score += 45;
+        else if (tt && (ct.includes(tt) || tt.includes(ct))) score += 22;
+
+        if (ta && ca === ta) score += 35;
+        else if (ta && (ca.includes(ta) || ta.includes(ca))) score += 18;
+
+        if (targetDur > 0 && cand.duration > 0) {
+          const diff = Math.abs(cand.duration - targetDur);
+          if (diff <= 2) score += 40;
+          else if (diff <= 5) score += 28;
+          else if (diff <= 10) score += 14;
+          else if (diff > 30) score -= 25;
+        }
+        return score;
+      }
+
+      async function searchAndLoadLyrics(rawTitle, rawArtist, duration = 0, autoApply = true) {
+        const seq = ++state.fetchSeq;
+        const meta = splitTitleArtist(rawTitle, rawArtist);
+        if (!meta.title) return;
+
+        setStatus(`搜尋歌詞中：${meta.title}`, 'warn');
+        state.candidates = [];
+        updateCandidateBtn();
+
+        const collected = new Map();
+        const addResults = (arr) => {
+          if (!Array.isArray(arr)) return;
+          for (const item of arr) {
+            if (!item || (!item.syncedLyrics && !item.plainLyrics && !item.instrumental)) continue;
+            if (!collected.has(item.id)) collected.set(item.id, item);
+          }
+        };
+
+        try {
+          // 1. Try exact /api/get when artist & duration available
+          if (meta.artist && duration > 0) {
+            try {
+              const p = new URLSearchParams({
+                track_name: meta.title,
+                artist_name: meta.artist,
+                duration: String(Math.round(duration)),
+              });
+              const exact = await fetchJson(`${LRCLIB_BASE}/api/get?${p}`);
+              if (exact && exact.id) addResults([exact]);
+            } catch {}
+          }
+
+          // 2. Try structured search
+          if (meta.artist) {
+            try {
+              const p = new URLSearchParams({ track_name: meta.title, artist_name: meta.artist });
+              addResults(await fetchJson(`${LRCLIB_BASE}/api/search?${p}`));
+            } catch {}
+          }
+
+          // 3. Fallback fuzzy search with cleaned title + artist
+          if (collected.size < 3) {
+            try {
+              const q = [meta.title, meta.artist].filter(Boolean).join(' ');
+              addResults(await fetchJson(`${LRCLIB_BASE}/api/search?q=${encodeURIComponent(q)}`));
+            } catch {}
+          }
+
+          // 4. Fallback title-only search
+          if (collected.size === 0 && meta.artist) {
+            try {
+              addResults(await fetchJson(`${LRCLIB_BASE}/api/search?q=${encodeURIComponent(meta.title)}`));
+            } catch {}
+          }
+
+          if (seq !== state.fetchSeq) return; // stale request
+
+          const list = Array.from(collected.values()).sort(
+            (a, b) => scoreCandidate(b, meta.title, meta.artist, duration) - scoreCandidate(a, meta.title, meta.artist, duration)
+          );
+
+          state.candidates = list;
+          updateCandidateBtn();
+
+          if (list.length === 0) {
+            setLyrics([], 'none');
+            setStatus('找不到此歌曲的歌詞（可手動匯入 .lrc）', 'warn');
+            return;
+          }
+
+          if (autoApply) {
+            applyCandidate(list[0]);
+            const top = list[0];
+            setStatus(
+              top.syncedLyrics ? `已載入動態歌詞 (${top.trackName})` : `已載入純文字歌詞（無時間戳）`,
+              top.syncedLyrics ? 'ok' : 'warn'
+            );
+          }
+        } catch (err) {
+          if (seq !== state.fetchSeq) return;
+          setStatus(`搜尋歌詞失敗：${err.message}`, 'err');
+        }
+      }
+
+      function applyCandidate(cand) {
+        if (!cand) return;
+        state.activeCandidateId = cand.id;
+        state.offset = 0;
+        updateOffsetUI();
+
+        if (cand.syncedLyrics) {
+          const parsed = parseLrc(cand.syncedLyrics);
+          setLyrics(parsed.lines, parsed.type);
+        } else if (cand.plainLyrics) {
+          const parsed = parseLrc(cand.plainLyrics);
+          setLyrics(parsed.lines, 'plain');
+        } else if (cand.instrumental) {
+          setLyrics([{ time: 0, text: '♪ 純音樂 / Instrumental ♪' }], 'synced');
+        } else {
+          setLyrics([], 'none');
+        }
+        renderCandidateList();
+      }
+
+      function setLyrics(lines, type) {
+        state.lyrics = lines;
+        state.lyricsType = type;
+        state.activeIndex = -1;
+
+        el.lyricsTypeBadge.className = 'badge' + (type === 'synced' ? ' synced' : type === 'plain' ? ' plain' : '');
+        el.lyricsTypeBadge.textContent = type === 'synced' ? 'SYNCED LRC' : type === 'plain' ? 'PLAIN TEXT' : 'NO LYRICS';
+
+        el.emptyState.classList.toggle('hidden', lines.length > 0);
+        el.lyricsScroll.innerHTML = '';
+
+        const frag = document.createDocumentFragment();
+        lines.forEach((line, idx) => {
+          const div = document.createElement('div');
+          div.className = 'lyric-line';
+          div.dataset.idx = String(idx);
+
+          if (line.time !== null) {
+            const tSpan = document.createElement('span');
+            tSpan.className = 'time-tag';
+            tSpan.textContent = fmtTime(line.time);
+            div.appendChild(tSpan);
+          }
+
+          const txt = document.createElement('span');
+          txt.textContent = line.text;
+          div.appendChild(txt);
+
+          div.addEventListener('click', () => {
+            if (line.time !== null) {
+              seekTo(Math.max(0, line.time - state.offset));
+            }
+          });
+          frag.appendChild(div);
+        });
+        el.lyricsScroll.appendChild(frag);
+
+        // Rebuild PiP scroll list if open
+        if (state.pipElements) {
+          renderPipLines();
+        }
+        updateActiveLyric(true);
+      }
+
+      function updateCandidateBtn() {
+        if (state.candidates.length > 0) {
+          el.candidateBtn.style.display = 'inline-flex';
+          el.candidateBtn.textContent = `切換歌詞 (${state.candidates.length})`;
+        } else {
+          el.candidateBtn.style.display = 'none';
+        }
+      }
+
+      function renderCandidateList() {
+        el.candidateList.innerHTML = '';
+        if (state.candidates.length === 0) {
+          el.candidateList.innerHTML = '<div class="hint-text">目前沒有其他歌詞候選。</div>';
+          return;
+        }
+        state.candidates.forEach((c) => {
+          const item = document.createElement('div');
+          item.className = 'candidate-item' + (c.id === state.activeCandidateId ? ' active' : '');
+          const diff = state.duration > 0 && c.duration ? ` · 誤差 ${Math.abs(c.duration - state.duration).toFixed(0)}s` : '';
+          item.innerHTML = `
+            <div style="min-width:0;flex:1;">
+              <div class="candidate-title"></div>
+              <div class="candidate-sub"></div>
+            </div>
+            <span class="badge ${c.syncedLyrics ? 'synced' : 'plain'}">${c.syncedLyrics ? 'SYNCED' : c.instrumental ? 'INST' : 'PLAIN'}</span>
+          `;
+          item.querySelector('.candidate-title').textContent = c.trackName || '未命名';
+          item.querySelector('.candidate-sub').textContent =
+            `${c.artistName || '未知歌手'}${c.albumName ? ' · ' + c.albumName : ''} · ${fmtTime(c.duration || 0)}${diff}`;
+          item.addEventListener('click', () => {
+            applyCandidate(c);
+            el.candidateModal.classList.remove('open');
+            toast(`已切換：${c.trackName}`);
+          });
+          el.candidateList.appendChild(item);
+        });
+      }
+
+      // ---------- Track UI ----------
+      function updateTrackHeader() {
+        el.trackTitle.textContent = state.title || '尚未載入歌曲';
+        el.trackArtist.textContent = state.artist || (state.album ? state.album : '請貼上 YT Music 連結、連線即時橋接，或搜尋歌詞');
+        if (state.artwork) {
+          el.artworkImg.src = state.artwork;
+          el.artworkImg.style.display = 'block';
+          el.artworkPlaceholder.style.display = 'none';
+          el.ambientArt.style.backgroundImage = `url("${state.artwork}")`;
+          el.ambientArt.classList.add('active');
+        } else {
+          el.artworkImg.style.display = 'none';
+          el.artworkPlaceholder.style.display = 'block';
+          el.ambientArt.classList.remove('active');
+        }
+        if (state.title) {
+          document.title = `${state.title} — YT Music 懸浮歌詞`;
+        }
+        if (state.pipElements) {
+          updatePipTrackMeta();
+        }
+      }
+
+      function updateOffsetUI() {
+        const sign = state.offset > 0 ? '+' : '';
+        const text = `${sign}${state.offset.toFixed(1)}s`;
+        el.offsetVal.textContent = text;
+        if (state.pipElements && state.pipElements.offsetVal) {
+          state.pipElements.offsetVal.textContent = text;
+        }
+      }
+
+      function updatePlayStateUI() {
+        el.playIcon.style.display = state.paused ? 'block' : 'none';
+        el.pauseIcon.style.display = state.paused ? 'none' : 'block';
+        if (state.pipElements && state.pipElements.playBtn) {
+          state.pipElements.playBtn.textContent = state.paused ? '▶' : '⏸';
+        }
+      }
+
+      // ---------- Sync Engine ----------
+      function findActiveLineIndex(t) {
+        if (state.lyricsType !== 'synced' || state.lyrics.length === 0) return -1;
+        const eff = t + state.offset;
+        let lo = 0, hi = state.lyrics.length - 1, ans = -1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (state.lyrics[mid].time <= eff) {
+            ans = mid;
+            lo = mid + 1;
+          } else {
+            hi = mid - 1;
+          }
+        }
+        return ans;
+      }
+
+      function updateActiveLyric(forceScroll = false) {
+        const idx = findActiveLineIndex(state.currentTime);
+        const changed = idx !== state.activeIndex;
+        state.activeIndex = idx;
+
+        const children = el.lyricsScroll.children;
+        if (state.lyricsType === 'synced') {
+          for (let i = 0; i < children.length; i++) {
+            const node = children[i];
+            node.classList.toggle('active', i === idx);
+            node.classList.toggle('past', idx >= 0 && i < idx);
+            node.classList.toggle('near', idx >= 0 && Math.abs(i - idx) === 1);
+          }
+        } else {
+          for (let i = 0; i < children.length; i++) {
+            children[i].classList.remove('active', 'past', 'near');
+          }
+        }
+
+        if ((changed || forceScroll) && idx >= 0 && !state.userScrolling && state.display === 'scroll') {
+          const target = children[idx];
+          if (target) {
+            const top = target.offsetTop - el.lyricsScroll.clientHeight / 2 + target.clientHeight / 2;
+            el.lyricsScroll.scrollTo({ top, behavior: forceScroll ? 'auto' : 'smooth' });
+          }
+        }
+
+        // Update focus/single text
+        const prevText = idx > 0 ? state.lyrics[idx - 1]?.text || '' : '';
+        const currText = idx >= 0
+          ? state.lyrics[idx]?.text || ''
+          : state.lyrics.length > 0
+            ? (state.lyricsType === 'plain' ? state.lyrics[0].text : '♪')
+            : (state.title ? '等待歌詞...' : '♪');
+        const nextText = idx >= 0 && idx + 1 < state.lyrics.length ? state.lyrics[idx + 1]?.text || '' : (idx === -1 && state.lyrics[0] ? state.lyrics[0].text : '');
+
+        if (el.focusPrev.textContent !== prevText) el.focusPrev.textContent = prevText;
+        if (el.focusNext.textContent !== nextText) el.focusNext.textContent = nextText;
+        if (changed || el.focusCurr.textContent !== currText) {
+          el.focusCurr.textContent = currText;
+          el.focusCurr.classList.remove('pop');
+          void el.focusCurr.offsetWidth;
+          el.focusCurr.classList.add('pop');
+        }
+
+        // Update PiP window
+        if (state.pipElements) {
+          updatePipLyric(idx, prevText, currText, nextText, changed || forceScroll);
+        }
+      }
+
+      // Main animation loop for silky 60fps progress + lyric sync
+      function tick(now) {
+        if (state.mode === 'yt' && state.ytPlayer && typeof state.ytPlayer.getCurrentTime === 'function') {
+          try {
+            const pState = state.ytPlayer.getPlayerState();
+            const isPlaying = pState === 1;
+            if (isPlaying !== !state.paused) {
+              state.paused = !isPlaying;
+              updatePlayStateUI();
+            }
+            const t = state.ytPlayer.getCurrentTime();
+            const d = state.ytPlayer.getDuration();
+            if (Number.isFinite(t)) state.currentTime = t;
+            if (Number.isFinite(d) && d > 0) state.duration = d;
+          } catch {}
+        } else if (!state.paused) {
+          const dt = (now - state.lastSyncPerf) / 1000;
+          state.currentTime = state.lastSyncTime + dt;
+          if (state.duration > 0 && state.currentTime > state.duration) {
+            state.currentTime = state.duration;
+            if (state.mode === 'manual') {
+              state.paused = true;
+              updatePlayStateUI();
+            }
+          }
+        }
+
+        el.timeCurr.textContent = fmtTime(state.currentTime);
+        el.timeDur.textContent = fmtTime(state.duration);
+        const pct = state.duration > 0 ? clamp((state.currentTime / state.duration) * 100, 0, 100) : 0;
+        el.progressFill.style.width = `${pct}%`;
+
+        if (state.pipElements && state.pipElements.progressFill) {
+          state.pipElements.progressFill.style.width = `${pct}%`;
+        }
+
+        updateActiveLyric(false);
+        requestAnimationFrame(tick);
+      }
+
+      // Manual scroll pause auto-follow
+      el.lyricsScroll.addEventListener('wheel', () => markUserScrolling(), { passive: true });
+      el.lyricsScroll.addEventListener('touchmove', () => markUserScrolling(), { passive: true });
+      function markUserScrolling() {
+        if (state.lyricsType !== 'synced') return;
+        state.userScrolling = true;
+        el.resyncBtn.classList.add('show');
+        clearTimeout(state.userScrollTimer);
+        state.userScrollTimer = setTimeout(() => {
+          state.userScrolling = false;
+          el.resyncBtn.classList.remove('show');
+          updateActiveLyric(true);
+        }, 4500);
+      }
+
+      el.resyncBtn.addEventListener('click', () => {
+        state.userScrolling = false;
+        el.resyncBtn.classList.remove('show');
+        clearTimeout(state.userScrollTimer);
+        updateActiveLyric(true);
+      });
+
+      // ---------- Controls ----------
+      async function sendBridgeCommand(cmd) {
+        if (state.mode !== 'bridge' || !state.bridgeUrl) return;
+        try {
+          await fetch(`${state.bridgeUrl.replace(/\/$/, '')}/command`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(cmd),
+          });
+        } catch {}
+      }
+
+      function togglePlayPause() {
+        if (state.mode === 'yt' && state.ytPlayer) {
+          const s = state.ytPlayer.getPlayerState();
+          if (s === 1) state.ytPlayer.pauseVideo();
+          else state.ytPlayer.playVideo();
+        } else if (state.mode === 'bridge') {
+          sendBridgeCommand({ type: 'toggle' });
+        } else {
+          state.paused = !state.paused;
+          state.lastSyncTime = state.currentTime;
+          state.lastSyncPerf = performance.now();
+          updatePlayStateUI();
+        }
+      }
+
+      function seekTo(sec) {
+        const target = clamp(sec, 0, state.duration > 0 ? state.duration : Math.max(sec, 0));
+        if (state.mode === 'yt' && state.ytPlayer) {
+          state.ytPlayer.seekTo(target, true);
+        } else if (state.mode === 'bridge') {
+          sendBridgeCommand({ type: 'seek', time: target });
+        }
+        state.currentTime = target;
+        state.lastSyncTime = target;
+        state.lastSyncPerf = performance.now();
+        updateActiveLyric(true);
+      }
+
+      function prevAction() {
+        if (state.mode === 'bridge') {
+          sendBridgeCommand({ type: 'prev' });
+        } else if (state.lyricsType === 'synced' && state.activeIndex > 0) {
+          seekTo(Math.max(0, state.lyrics[state.activeIndex - 1].time - state.offset));
+        } else {
+          seekTo(state.currentTime - 3);
+        }
+      }
+
+      function nextAction() {
+        if (state.mode === 'bridge') {
+          sendBridgeCommand({ type: 'next' });
+        } else if (state.lyricsType === 'synced' && state.activeIndex + 1 < state.lyrics.length) {
+          seekTo(Math.max(0, state.lyrics[state.activeIndex + 1].time - state.offset));
+        } else {
+          seekTo(state.currentTime + 3);
+        }
+      }
+
+      // ---------- Mode 1: YouTube IFrame Player ----------
+      function extractYouTubeId(input) {
+        const s = (input || '').trim();
+        if (!s) return null;
+        if (/^[a-zA-Z0-9_-]{11}$/.test(s)) return s;
+        try {
+          const url = new URL(s.startsWith('http') ? s : `https://${s}`);
+          if (url.hostname.includes('youtu.be')) {
+            return url.pathname.replace(/^\//, '').slice(0, 11) || null;
+          }
+          const v = url.searchParams.get('v');
+          if (v && v.length >= 11) return v.slice(0, 11);
+          const m = url.pathname.match(/\/(?:embed|shorts|v)\/([a-zA-Z0-9_-]{11})/);
+          if (m) return m[1];
+        } catch {}
+        const fallback = s.match(/(?:v=|\/)([a-zA-Z0-9_-]{11})(?:[&?/]|$)/);
+        return fallback ? fallback[1] : null;
+      }
+
+      function loadYouTubeApi() {
+        return new Promise((resolve) => {
+          if (state.ytApiReady && window.YT && window.YT.Player) return resolve();
+          const prev = window.onYouTubeIframeAPIReady;
+          window.onYouTubeIframeAPIReady = () => {
+            state.ytApiReady = true;
+            if (typeof prev === 'function') prev();
+            resolve();
+          };
+          if (!document.getElementById('yt-iframe-api')) {
+            const tag = document.createElement('script');
+            tag.id = 'yt-iframe-api';
+            tag.src = 'https://www.youtube.com/iframe_api';
+            document.head.appendChild(tag);
+          }
+        });
+      }
+
+      async function loadYouTubeTrack(input) {
+        const vid = extractYouTubeId(input);
+        if (!vid) {
+          toast('無法辨識 YouTube / YT Music 網址或影片 ID');
+          return;
+        }
+        state.videoId = vid;
+        state.artwork = `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`;
+        state.currentTime = 0;
+        state.duration = 0;
+        el.ytDock.classList.add('show');
+        el.ytDock.classList.toggle('collapsed', state.ytVideoHidden);
+
+        setStatus('正在載入 YouTube 歌曲資訊…', 'warn');
+
+        // Fetch title/author via oEmbed (CORS-friendly)
+        let oTitle = '', oAuthor = '';
+        try {
+          const r = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${vid}`)}&format=json`);
+          if (r.ok) {
+            const j = await r.json();
+            oTitle = j.title || '';
+            oAuthor = j.author_name || '';
+          }
+        } catch {}
+
+        const meta = splitTitleArtist(oTitle || `YouTube (${vid})`, oAuthor);
+        state.title = meta.title;
+        state.artist = meta.artist;
+        state.trackKey = `yt:${vid}`;
+        updateTrackHeader();
+
+        // Start/Update YouTube IFrame Player
+        try {
+          await loadYouTubeApi();
+          if (state.ytPlayer && typeof state.ytPlayer.loadVideoById === 'function') {
+            state.ytPlayer.loadVideoById(vid);
+          } else {
+            state.ytPlayer = new YT.Player('ytPlayerHost', {
+              width: '100%',
+              height: '100%',
+              videoId: vid,
+              playerVars: { autoplay: 1, playsinline: 1, rel: 0, modestbranding: 1 },
+              events: {
+                onReady: (e) => {
+                  const d = e.target.getDuration();
+                  if (d > 0) state.duration = d;
+                  try { e.target.playVideo(); } catch {}
+                },
+                onStateChange: (e) => {
+                  if (e.data === 1) {
+                    const data = e.target.getVideoData ? e.target.getVideoData() : null;
+                    const dur = e.target.getDuration ? e.target.getDuration() : 0;
+                    if (dur > 0 && Math.abs(dur - state.duration) > 2) {
+                      state.duration = dur;
+                    }
+                    if (!oTitle && data && data.title) {
+                      const m2 = splitTitleArtist(data.title, data.author);
+                      state.title = m2.title;
+                      state.artist = m2.artist;
+                      updateTrackHeader();
+                      searchAndLoadLyrics(data.title, data.author, dur);
+                    }
+                  }
+                },
+                onError: () => {
+                  toast('此影片禁止內嵌播放，請改用「即時串聯」模式同步 YT Music 分頁');
+                  setStatus('此影片無法內嵌，建議使用即時串聯模式', 'err');
+                },
+              },
+            });
+          }
+        } catch {
+          setStatus('無法載入 YouTube 播放器', 'err');
+        }
+
+        if (oTitle) {
+          searchAndLoadLyrics(oTitle, oAuthor, state.duration);
+        }
+      }
+
+      // ---------- Mode 2: Local SSE Bridge ----------
+      function connectBridge() {
+        disconnectBridge(true);
+        const base = el.bridgeUrlInput.value.trim().replace(/\/$/, '');
+        if (!base) return;
+        state.bridgeUrl = base;
+        savePrefs();
+
+        setStatus(`正在連線到 ${base} …`, 'warn');
+        try {
+          const es = new EventSource(`${base}/events`);
+          state.eventSource = es;
+
+          es.onopen = () => {
+            el.bridgeConnectBtn.style.display = 'none';
+            el.bridgeDisconnectBtn.style.display = 'inline-flex';
+            setStatus('已連線本機橋接，等待 YT Music 播放', 'ok');
+          };
+
+          es.onmessage = (evt) => {
+            try {
+              const payload = JSON.parse(evt.data);
+              handleBridgePayload(payload);
+            } catch {}
+          };
+
+          es.onerror = () => {
+            setStatus('橋接連線中斷，請確認已執行 python bridge.py', 'err');
+            el.bridgeConnectBtn.style.display = 'inline-flex';
+            el.bridgeDisconnectBtn.style.display = 'none';
+          };
+        } catch (err) {
+          setStatus(`連線失敗：${err.message}`, 'err');
+        }
+      }
+
+      function disconnectBridge(silent = false) {
+        if (state.eventSource) {
+          state.eventSource.close();
+          state.eventSource = null;
+        }
+        el.bridgeConnectBtn.style.display = 'inline-flex';
+        el.bridgeDisconnectBtn.style.display = 'none';
+        if (!silent) setStatus('已中斷橋接連線', '');
+      }
+
+      function handleBridgePayload(data) {
+        if (!data || !data.title) return;
+        const newKey = `${data.videoId || ''}|${data.title}|${data.artist || ''}`;
+        const trackChanged = newKey !== state.trackKey;
+
+        state.duration = Number(data.duration) || state.duration;
+        state.paused = Boolean(data.paused);
+        state.currentTime = Number(data.currentTime) || 0;
+        state.lastSyncTime = state.currentTime;
+        state.lastSyncPerf = performance.now();
+        updatePlayStateUI();
+
+        if (trackChanged) {
+          state.trackKey = newKey;
+          state.title = data.title;
+          state.artist = data.artist || '';
+          state.album = data.album || '';
+          state.artwork = data.artwork || (data.videoId ? `https://i.ytimg.com/vi/${data.videoId}/hqdefault.jpg` : '');
+          state.videoId = data.videoId || '';
+          updateTrackHeader();
+
+          if (data.lyrics && typeof data.lyrics === 'string') {
+            const parsed = parseLrc(data.lyrics);
+            setLyrics(parsed.lines, parsed.type);
+            setStatus(`即時同步：${state.title}`, 'ok');
+          } else {
+            searchAndLoadLyrics(state.title, state.artist, state.duration);
+          }
+        } else {
+          if (data.artwork && data.artwork !== state.artwork) {
+            state.artwork = data.artwork;
+            updateTrackHeader();
+          }
+          setStatus(`即時同步：${state.title}${state.paused ? '（已暫停）' : ''}`, 'ok');
+        }
+      }
+
+      // ---------- Floating Window (Document PiP + Popup Fallback) ----------
+      function buildPipDocument(win, isDocPip) {
+        const doc = win.document;
+        doc.title = '懸浮歌詞 — YT Music';
+
+        const style = doc.createElement('style');
+        style.textContent = `
+          :root {
+            --accent: ${state.accent};
+            --accent-glow: ${state.accentGlow};
+            --accent-soft: ${state.accentSoft};
+            --font-size: ${Math.max(16, Math.round(state.fontSize * 0.85))}px;
+            --font-sans: "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+          }
+          * { box-sizing: border-box; margin: 0; padding: 0; }
+          html, body {
+            height: 100%; width: 100%;
+            background: #0a0a10;
+            color: #f8f9fc;
+            font-family: var(--font-sans);
+            overflow: hidden;
+            user-select: none;
+          }
+          .bg {
+            position: fixed; inset: -25%; z-index: 0; pointer-events: none;
+            background-size: cover; background-position: center;
+            filter: blur(55px) saturate(1.4) brightness(0.32);
+            transition: background-image 0.6s ease;
+          }
+          .overlay {
+            position: fixed; inset: 0; z-index: 0; pointer-events: none;
+            background: radial-gradient(ellipse at 50% 45%, rgba(255,79,112,0.16), rgba(8,8,14,0.88));
+          }
+          .shell {
+            position: relative; z-index: 1;
+            height: 100%; display: flex; flex-direction: column;
+            padding: 10px 14px 12px; gap: 6px;
+          }
+          .head {
+            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            opacity: 0.72; transition: opacity 0.2s;
+          }
+          .shell:hover .head, .shell:hover .bar { opacity: 1; }
+          .meta {
+            display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;
+          }
+          .art {
+            width: 26px; height: 26px; border-radius: 6px; object-fit: cover;
+            background: rgba(255,255,255,0.08); flex-shrink: 0; display: none;
+          }
+          .titles { min-width: 0; }
+          .t { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+          .a { font-size: 10.5px; color: rgba(255,255,255,0.62); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+          .tag {
+            font-size: 9.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px;
+            border: 1px solid rgba(255,255,255,0.16); color: rgba(255,255,255,0.7);
+            white-space: nowrap;
+          }
+          .stage {
+            flex: 1; min-height: 0; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; text-align: center;
+            gap: 8px; overflow: hidden; position: relative;
+          }
+          .prev, .next {
+            font-size: calc(var(--font-size) * 0.65);
+            color: rgba(255,255,255,0.46);
+            line-height: 1.35;
+            max-width: 96%;
+            overflow: hidden; text-overflow: ellipsis;
+            display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical;
+          }
+          .curr {
+            font-size: calc(var(--font-size) * 1.12);
+            font-weight: 800; line-height: 1.35; color: #fff;
+            text-shadow: 0 0 24px var(--accent-glow), 0 2px 10px rgba(0,0,0,0.55);
+            max-width: 98%; word-break: break-word;
+            animation: pop 0.25s ease;
+          }
+          @keyframes pop {
+            0% { opacity: 0.45; transform: translateY(5px); }
+            100% { opacity: 1; transform: translateY(0); }
+          }
+          .scroll-list {
+            display: none; width: 100%; height: 100%; overflow-y: auto;
+            padding: 36% 6px 40%; scrollbar-width: none;
+          }
+          .scroll-list::-webkit-scrollbar { display: none; }
+          .s-line {
+            font-size: calc(var(--font-size) * 0.85);
+            font-weight: 600; color: rgba(255,255,255,0.42);
+            padding: 4px 8px; border-radius: 8px; cursor: pointer;
+            transition: all 0.22s ease; line-height: 1.4;
+          }
+          .s-line.active {
+            color: #fff; font-weight: 800; transform: scale(1.05);
+            text-shadow: 0 0 20px var(--accent-glow);
+          }
+          .stage[data-mode="single"] .prev,
+          .stage[data-mode="single"] .next { display: none; }
+          .stage[data-mode="scroll"] .prev,
+          .stage[data-mode="scroll"] .curr,
+          .stage[data-mode="scroll"] .next { display: none; }
+          .stage[data-mode="scroll"] .scroll-list { display: block; }
+          .prog {
+            height: 3px; border-radius: 999px; background: rgba(255,255,255,0.14);
+            overflow: hidden; flex-shrink: 0;
+          }
+          .prog-fill {
+            height: 100%; width: 0%; background: var(--accent);
+            box-shadow: 0 0 8px var(--accent-glow);
+          }
+          .bar {
+            display: flex; align-items: center; justify-content: space-between; gap: 6px;
+            opacity: 0.35; transition: opacity 0.2s; flex-shrink: 0;
+          }
+          .grp { display: flex; align-items: center; gap: 4px; }
+          button {
+            border: 1px solid rgba(255,255,255,0.14);
+            background: rgba(255,255,255,0.08);
+            color: #fff; font: inherit; font-size: 11px; font-weight: 600;
+            padding: 3px 8px; border-radius: 999px; cursor: pointer;
+          }
+          button:hover { background: rgba(255,255,255,0.18); }
+          .off { font-size: 10px; font-family: ui-monospace, monospace; opacity: 0.85; padding: 0 3px; }
+        `;
+        doc.head.innerHTML = '';
+        doc.head.appendChild(style);
+
+        doc.body.innerHTML = '';
+        const bg = doc.createElement('div'); bg.className = 'bg';
+        const overlay = doc.createElement('div'); overlay.className = 'overlay';
+        const shell = doc.createElement('div'); shell.className = 'shell';
+
+        const head = doc.createElement('div'); head.className = 'head';
+        const meta = doc.createElement('div'); meta.className = 'meta';
+        const art = doc.createElement('img'); art.className = 'art';
+        const titles = doc.createElement('div'); titles.className = 'titles';
+        const t = doc.createElement('div'); t.className = 't';
+        const a = doc.createElement('div'); a.className = 'a';
+        titles.append(t, a);
+        meta.append(art, titles);
+        const tag = doc.createElement('span'); tag.className = 'tag';
+        tag.textContent = isDocPip ? '置頂 PiP' : '浮動視窗';
+        head.append(meta, tag);
+
+        const stage = doc.createElement('div'); stage.className = 'stage';
+        stage.dataset.mode = state.display === 'scroll' ? 'focus' : state.display;
+        const prev = doc.createElement('div'); prev.className = 'prev';
+        const curr = doc.createElement('div'); curr.className = 'curr'; curr.textContent = '♪';
+        const next = doc.createElement('div'); next.className = 'next';
+        const scrollList = doc.createElement('div'); scrollList.className = 'scroll-list';
+        stage.append(prev, curr, next, scrollList);
+
+        const prog = doc.createElement('div'); prog.className = 'prog';
+        const progressFill = doc.createElement('div'); progressFill.className = 'prog-fill';
+        prog.append(progressFill);
+
+        const bar = doc.createElement('div'); bar.className = 'bar';
+        const leftGrp = doc.createElement('div'); leftGrp.className = 'grp';
+        const playBtn = doc.createElement('button'); playBtn.textContent = state.paused ? '▶' : '⏸';
+        const modeBtn = doc.createElement('button'); modeBtn.textContent = '切換視圖';
+        leftGrp.append(playBtn, modeBtn);
+
+        const rightGrp = doc.createElement('div'); rightGrp.className = 'grp';
+        const oMinus = doc.createElement('button'); oMinus.textContent = '-';
+        const offsetVal = doc.createElement('span'); offsetVal.className = 'off';
+        const oPlus = doc.createElement('button'); oPlus.textContent = '+';
+        const fMinus = doc.createElement('button'); fMinus.textContent = 'A-';
+        const fPlus = doc.createElement('button'); fPlus.textContent = 'A+';
+        rightGrp.append(oMinus, offsetVal, oPlus, fMinus, fPlus);
+        bar.append(leftGrp, rightGrp);
+
+        shell.append(head, stage, prog, bar);
+        doc.body.append(bg, overlay, shell);
+
+        playBtn.addEventListener('click', () => togglePlayPause());
+        modeBtn.addEventListener('click', () => {
+          const order = ['single', 'focus', 'scroll'];
+          const nextMode = order[(order.indexOf(stage.dataset.mode) + 1) % order.length];
+          stage.dataset.mode = nextMode;
+          renderPipLines();
+          updateActiveLyric(true);
+        });
+        oMinus.addEventListener('click', () => adjustOffset(-0.2));
+        oPlus.addEventListener('click', () => adjustOffset(0.2));
+        fMinus.addEventListener('click', () => adjustFont(-2));
+        fPlus.addEventListener('click', () => adjustFont(2));
+
+        state.pipElements = { doc, bg, art, t, a, stage, prev, curr, next, scrollList, progressFill, playBtn, offsetVal };
+        updatePipTrackMeta();
+        updateOffsetUI();
+        applyPrefsToPip();
+        renderPipLines();
+        updateActiveLyric(true);
+      }
+
+      function applyPrefsToPip() {
+        const p = state.pipElements;
+        if (!p) return;
+        const root = p.doc.documentElement;
+        root.style.setProperty('--accent', state.accent);
+        root.style.setProperty('--accent-glow', state.accentGlow);
+        root.style.setProperty('--accent-soft', state.accentSoft);
+        root.style.setProperty('--font-size', `${Math.max(15, Math.round(state.fontSize * 0.85))}px`);
+      }
+
+      function updatePipTrackMeta() {
+        const p = state.pipElements;
+        if (!p) return;
+        p.t.textContent = state.title || '尚未載入歌曲';
+        p.a.textContent = state.artist || '';
+        if (state.artwork) {
+          p.art.src = state.artwork;
+          p.art.style.display = 'block';
+          p.bg.style.backgroundImage = `url("${state.artwork}")`;
+        } else {
+          p.art.style.display = 'none';
+          p.bg.style.backgroundImage = 'none';
+        }
+      }
+
+      function renderPipLines() {
+        const p = state.pipElements;
+        if (!p) return;
+        p.scrollList.innerHTML = '';
+        state.lyrics.forEach((line) => {
+          const d = p.doc.createElement('div');
+          d.className = 's-line';
+          d.textContent = line.text;
+          d.addEventListener('click', () => {
+            if (line.time !== null) seekTo(Math.max(0, line.time - state.offset));
+          });
+          p.scrollList.appendChild(d);
+        });
+      }
+
+      function updatePipLyric(idx, prevText, currText, nextText, changed) {
+        const p = state.pipElements;
+        if (!p) return;
+        if (p.prev.textContent !== prevText) p.prev.textContent = prevText;
+        if (p.next.textContent !== nextText) p.next.textContent = nextText;
+        if (changed || p.curr.textContent !== currText) {
+          p.curr.textContent = currText;
+        }
+        if (p.stage.dataset.mode === 'scroll') {
+          const children = p.scrollList.children;
+          for (let i = 0; i < children.length; i++) {
+            children[i].classList.toggle('active', i === idx);
+          }
+          if (changed && idx >= 0 && children[idx]) {
+            const target = children[idx];
+            p.scrollList.scrollTo({
+              top: target.offsetTop - p.scrollList.clientHeight / 2 + target.clientHeight / 2,
+              behavior: 'smooth',
+            });
+          }
+        }
+      }
+
+      async function openFloatingWindow() {
+        if (state.pipWindow && !state.pipWindow.closed) {
+          state.pipWindow.close();
+          state.pipWindow = null;
+          state.pipElements = null;
+          return;
+        }
+
+        // Prefer Document Picture-in-Picture (true OS-level always-on-top!)
+        if ('documentPictureInPicture' in window && window.isSecureContext) {
+          try {
+            const win = await window.documentPictureInPicture.requestWindow({
+              width: 460,
+              height: 220,
+            });
+            state.pipWindow = win;
+            state.pipIsDocumentPiP = true;
+            buildPipDocument(win, true);
+            win.addEventListener('pagehide', () => {
+              state.pipWindow = null;
+              state.pipElements = null;
+              el.pipBtn.querySelector('span').textContent = '彈出懸浮窗';
+            });
+            el.pipBtn.querySelector('span').textContent = '關閉懸浮窗';
+            toast('已開啟置頂懸浮歌詞視窗 (PiP)');
+            return;
+          } catch (err) {
+            // Fallback to popup below
+          }
+        }
+
+        // Fallback: compact standalone popup window (works on file:// & Firefox)
+        const w = 480, h = 230;
+        const left = Math.max(0, screen.width - w - 36);
+        const top = Math.max(0, screen.height - h - 90);
+        const popup = window.open('', 'ytm_lyrics_float', `popup=yes,width=${w},height=${h},left=${left},top=${top},resizable=yes`);
+        if (!popup) {
+          toast('瀏覽器阻擋了彈出視窗，請允許彈出視窗後再試');
+          return;
+        }
+        state.pipWindow = popup;
+        state.pipIsDocumentPiP = false;
+        buildPipDocument(popup, false);
+        const pollClose = setInterval(() => {
+          if (popup.closed) {
+            clearInterval(pollClose);
+            state.pipWindow = null;
+            state.pipElements = null;
+            el.pipBtn.querySelector('span').textContent = '彈出懸浮窗';
+          }
+        }, 500);
+        el.pipBtn.querySelector('span').textContent = '關閉懸浮窗';
+        toast(window.isSecureContext
+          ? '已開啟獨立浮動歌詞視窗'
+          : '已開啟浮動視窗（若要視窗永遠置頂，請透過 http://localhost:9876 開啟）');
+      }
+
+      // ---------- Helpers for UI Actions ----------
+      function adjustOffset(delta) {
+        state.offset = Math.round((state.offset + delta) * 10) / 10;
+        updateOffsetUI();
+        updateActiveLyric(true);
+      }
+
+      function adjustFont(delta) {
+        state.fontSize = clamp(state.fontSize + delta, 16, 46);
+        applyVisualPrefs();
+        savePrefs();
+      }
+
+      function switchMode(mode) {
+        state.mode = mode;
+        el.modeTabs.forEach((t) => t.classList.toggle('active', t.dataset.mode === mode));
+        el.sourcePanes.forEach((p) => p.classList.toggle('active', p.dataset.pane === mode));
+        if (mode !== 'yt') {
+          el.ytDock.classList.remove('show');
+        } else if (state.videoId) {
+          el.ytDock.classList.add('show');
+        }
+      }
+
+      function handleLrcFile(file) {
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const text = String(reader.result || '');
+          const parsed = parseLrc(text);
+          if (parsed.lines.length === 0) {
+            toast('檔案內找不到有效歌詞內容');
+            return;
+          }
+          const cleanName = file.name.replace(/\.(lrc|txt)$/i, '');
+          state.title = state.title || cleanName;
+          state.trackKey = `file:${file.name}`;
+          updateTrackHeader();
+          setLyrics(parsed.lines, parsed.type);
+          state.candidates = [];
+          updateCandidateBtn();
+          if (state.duration === 0 && parsed.type === 'synced') {
+            state.duration = parsed.lines[parsed.lines.length - 1].time + 10;
+          }
+          setStatus(`已匯入 ${file.name}（${parsed.lines.length} 句）`, 'ok');
+          toast(`已匯入歌詞：${file.name}`);
+        };
+        reader.readAsText(file, 'utf-8');
+      }
+
+      function loadDemoLyrics() {
+        switchMode('manual');
+        state.title = '範例歌曲（Demo 預覽）';
+        state.artist = 'YT Music 懸浮歌詞';
+        state.artwork = '';
+        state.duration = 42;
+        state.currentTime = 0;
+        state.paused = false;
+        state.lastSyncTime = 0;
+        state.lastSyncPerf = performance.now();
+        updateTrackHeader();
+        updatePlayStateUI();
+        const demoLrc = `
+[00:00.50] 歡迎使用 YT Music 即時懸浮歌詞
+[00:04.50] 每一句都會隨著音樂節奏平滑捲動
+[00:09.00] 點擊上方「彈出懸浮窗」即可獨立置頂
+[00:14.00] 在「YT 連結播放」貼上網址就能直接聽
+[00:19.00] 或搭配 Tampermonkey 與 bridge.py 即時同步
+[00:24.50] 支援自動抓取 LRCLIB 動態 LRC 歌詞
+[00:29.50] 點擊任意一句歌詞，就能立刻跳轉進度
+[00:34.50] 也能拖曳 .lrc 檔案進視窗或微調時間偏移
+[00:39.00] ♪ 祝你聽歌愉快 ♪`;
+        const parsed = parseLrc(demoLrc);
+        setLyrics(parsed.lines, parsed.type);
+        setStatus('範例模式播放中', 'ok');
+      }
+
+      // ---------- Event Listeners ----------
+      el.modeTabs.forEach((tab) => tab.addEventListener('click', () => switchMode(tab.dataset.mode)));
+
+      el.ytLoadBtn.addEventListener('click', () => loadYouTubeTrack(el.ytUrlInput.value));
+      el.ytUrlInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') loadYouTubeTrack(el.ytUrlInput.value);
+      });
+      el.ytToggleVideoBtn.addEventListener('click', () => {
+        state.ytVideoHidden = !state.ytVideoHidden;
+        el.ytDock.classList.toggle('collapsed', state.ytVideoHidden);
+        el.ytCollapseBtn.textContent = state.ytVideoHidden ? '展開' : '收合';
+      });
+      el.ytCollapseBtn.addEventListener('click', () => {
+        state.ytVideoHidden = !state.ytVideoHidden;
+        el.ytDock.classList.toggle('collapsed', state.ytVideoHidden);
+        el.ytCollapseBtn.textContent = state.ytVideoHidden ? '展開' : '收合';
+      });
+
+      el.bridgeConnectBtn.addEventListener('click', connectBridge);
+      el.bridgeDisconnectBtn.addEventListener('click', () => disconnectBridge(false));
+
+      el.searchLyricsBtn.addEventListener('click', () => {
+        const t = el.searchTrackInput.value.trim();
+        const a = el.searchArtistInput.value.trim();
+        if (!t) {
+          toast('請先輸入歌名');
+          return;
+        }
+        state.title = t;
+        state.artist = a;
+        state.artwork = '';
+        state.trackKey = `manual:${t}|${a}`;
+        updateTrackHeader();
+        searchAndLoadLyrics(t, a, 0);
+      });
+      el.searchTrackInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') el.searchLyricsBtn.click();
+      });
+      el.searchArtistInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') el.searchLyricsBtn.click();
+      });
+
+      el.importLrcBtn.addEventListener('click', () => el.importModal.classList.add('open'));
+      el.emptyImportBtn.addEventListener('click', () => el.lrcFileInput.click());
+      el.pickLrcFileBtn.addEventListener('click', () => el.lrcFileInput.click());
+      el.lrcFileInput.addEventListener('change', (e) => {
+        handleLrcFile(e.target.files?.[0]);
+        e.target.value = '';
+        el.importModal.classList.remove('open');
+      });
+      el.applyPasteLrcBtn.addEventListener('click', () => {
+        const parsed = parseLrc(el.pasteLrcInput.value);
+        if (parsed.lines.length === 0) {
+          toast('請先貼上歌詞內容');
+          return;
+        }
+        setLyrics(parsed.lines, parsed.type);
+        if (state.duration === 0 && parsed.type === 'synced') {
+          state.duration = parsed.lines[parsed.lines.length - 1].time + 10;
+        }
+        el.importModal.classList.remove('open');
+        setStatus(`已套用貼上歌詞（${parsed.lines.length} 句）`, 'ok');
+      });
+
+      el.demoBtn.addEventListener('click', loadDemoLyrics);
+      el.pipBtn.addEventListener('click', openFloatingWindow);
+      el.playPauseBtn.addEventListener('click', togglePlayPause);
+      el.prevBtn.addEventListener('click', prevAction);
+      el.nextBtn.addEventListener('click', nextAction);
+
+      el.progressTrack.addEventListener('click', (e) => {
+        if (state.duration <= 0) return;
+        const rect = el.progressTrack.getBoundingClientRect();
+        const ratio = clamp((e.clientX - rect.left) / rect.width, 0, 1);
+        seekTo(ratio * state.duration);
+      });
+
+      el.displayBtns.forEach((b) => {
+        b.addEventListener('click', () => {
+          state.display = b.dataset.display;
+          applyVisualPrefs();
+          savePrefs();
+          updateActiveLyric(true);
+        });
+      });
+
+      el.offsetMinusBtn.addEventListener('click', () => adjustOffset(-0.2));
+      el.offsetPlusBtn.addEventListener('click', () => adjustOffset(0.2));
+      el.offsetVal.addEventListener('click', () => {
+        state.offset = 0;
+        updateOffsetUI();
+        updateActiveLyric(true);
+        toast('已重設歌詞偏移');
+      });
+
+      el.fontMinusBtn.addEventListener('click', () => adjustFont(-2));
+      el.fontPlusBtn.addEventListener('click', () => adjustFont(2));
+
+      el.candidateBtn.addEventListener('click', () => {
+        renderCandidateList();
+        el.candidateModal.classList.add('open');
+      });
+
+      el.copyLyricsBtn.addEventListener('click', async () => {
+        if (state.lyrics.length === 0) {
+          toast('目前沒有歌詞可複製');
+          return;
+        }
+        const text = state.lyrics.map((l) => (l.time !== null ? `[${fmtTime(l.time)}] ${l.text}` : l.text)).join('\n');
+        try {
+          await navigator.clipboard.writeText(text);
+          toast('已複製歌詞到剪貼簿');
+        } catch {
+          toast('複製失敗');
+        }
+      });
+
+      el.settingsBtn.addEventListener('click', () => el.settingsModal.classList.add('open'));
+      el.fontSizeRange.addEventListener('input', () => {
+        state.fontSize = Number(el.fontSizeRange.value);
+        applyVisualPrefs();
+        savePrefs();
+      });
+      el.opacityRange.addEventListener('input', () => {
+        state.opacity = Number(el.opacityRange.value) / 100;
+        applyVisualPrefs();
+        savePrefs();
+      });
+      el.showTimesCheck.addEventListener('change', () => {
+        state.showTimes = el.showTimesCheck.checked;
+        applyVisualPrefs();
+        savePrefs();
+      });
+      el.accentSwatches.forEach((sw) => {
+        sw.addEventListener('click', () => {
+          state.accent = sw.dataset.color;
+          state.accentSoft = sw.dataset.soft;
+          state.accentGlow = sw.dataset.glow;
+          applyVisualPrefs();
+          savePrefs();
+        });
+      });
+
+      document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+        btn.addEventListener('click', () => $(btn.dataset.closeModal).classList.remove('open'));
+      });
+      document.querySelectorAll('.modal-backdrop').forEach((bg) => {
+        bg.addEventListener('click', (e) => {
+          if (e.target === bg) bg.classList.remove('open');
+        });
+      });
+
+      // Drag & drop LRC
+      let dragDepth = 0;
+      window.addEventListener('dragenter', (e) => {
+        e.preventDefault();
+        dragDepth++;
+        el.dropOverlay.classList.add('show');
+      });
+      window.addEventListener('dragover', (e) => e.preventDefault());
+      window.addEventListener('dragleave', () => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) el.dropOverlay.classList.remove('show');
+      });
+      window.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dragDepth = 0;
+        el.dropOverlay.classList.remove('show');
+        const file = e.dataTransfer?.files?.[0];
+        if (file) handleLrcFile(file);
+      });
+
+      // Keyboard shortcuts
+      window.addEventListener('keydown', (e) => {
+        if (['INPUT', 'TEXTAREA'].includes(e.target?.tagName)) return;
+        if (e.code === 'Space') {
+          e.preventDefault();
+          togglePlayPause();
+        } else if (e.key === 'ArrowLeft') {
+          seekTo(state.currentTime - 2);
+        } else if (e.key === 'ArrowRight') {
+          seekTo(state.currentTime + 2);
+        } else if (e.key === '[') {
+          adjustOffset(-0.2);
+        } else if (e.key === ']') {
+          adjustOffset(0.2);
+        } else if (e.key.toLowerCase() === 'p') {
+          openFloatingWindow();
+        }
+      });
+
+      // ---------- Init ----------
+      loadPrefs();
+      applyVisualPrefs();
+      updateOffsetUI();
+      updatePlayStateUI();
+
+      const hasDocPip = 'documentPictureInPicture' in window && window.isSecureContext;
+      el.pipSupportHint.innerHTML = hasDocPip
+        ? '<b>置頂視窗狀態：</b> 目前環境支援 <code>Document Picture-in-Picture</code>，彈出視窗可永遠置頂在其他應用程式上方！'
+        : '<b>置頂視窗狀態：</b> 目前環境會使用獨立浮動視窗。若使用 Chrome / Edge 透過 <code>http://localhost:9876</code> 開啟（執行 <code>python bridge.py</code>），即可啟用系統級永遠置頂 PiP。';
+
+      // Auto-connect if served from local bridge (http://localhost:9876)
+      if (location.protocol.startsWith('http') && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+        state.bridgeUrl = location.origin;
+        el.bridgeUrlInput.value = location.origin;
+        fetch(`${location.origin}/state`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((s) => {
+            if (s) {
+              switchMode('bridge');
+              connectBridge();
+              if (s.title) handleBridgePayload(s);
+            }
+          })
+          .catch(() => {});
+      }
+
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
